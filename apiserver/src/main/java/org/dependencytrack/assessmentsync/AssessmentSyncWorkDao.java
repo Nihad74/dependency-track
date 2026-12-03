@@ -382,38 +382,32 @@ public final class AssessmentSyncWorkDao {
     }
 
     /**
-     * Completes reconciliation and refresh for a target that no longer exists.
+     * Removes the work of targets that no longer exist, including their pending finding keys.
      *
-     * <p>Pending finding keys are removed. Newer work cannot arrive for a deleted project
-     * through this row once both revisions are caught up.
+     * <p>Work rows have no foreign key to the project, so every project deletion must call this.
+     * A row that an expansion recorded after the deletion is removed when it is reconciled.
+     * Rows are locked in UUID order.
+     *
+     * @return the number of removed work rows
      */
-    public boolean acknowledgeCancellation(final UUID targetUuid) {
-        requireNonNull(targetUuid, "targetUuid must not be null");
+    public int deleteTargets(final Collection<UUID> targetUuids) {
+        requireNonNull(targetUuids, "targetUuids must not be null");
         requireTransaction(handle);
-        if (lock(targetUuid) == null) {
-            return false;
+        if (targetUuids.isEmpty()) {
+            return 0;
         }
-        handle.createUpdate(/* language=SQL */ """
-                        DELETE FROM "ASSESSMENT_SYNC_FINDING"
-                         WHERE "TARGET_UUID" = :targetUuid
+        return handle.createUpdate(/* language=SQL */ """
+                        DELETE FROM "ASSESSMENT_SYNC_WORK"
+                         WHERE "TARGET_UUID" IN (
+                                 SELECT "TARGET_UUID"
+                                   FROM "ASSESSMENT_SYNC_WORK"
+                                  WHERE "TARGET_UUID" = ANY(:targetUuids)
+                                  ORDER BY "TARGET_UUID"
+                                    FOR UPDATE
+                               )
                         """)
-                .bind("targetUuid", targetUuid)
+                .bind("targetUuids", targetUuids.toArray(UUID[]::new))
                 .execute();
-        final int updated = handle.createUpdate(/* language=SQL */ """
-                        UPDATE "ASSESSMENT_SYNC_WORK"
-                           SET "COMPLETED_REVISION" = "REQUESTED_REVISION"
-                             , "REFRESH_COMPLETED" = "REFRESH_REQUESTED"
-                             , "ACTIVE_REVISION" = NULL
-                             , "ACTIVE_FULL" = FALSE
-                             , "CURSOR_COMPONENT_ID" = NULL
-                             , "CURSOR_VULNERABILITY_ID" = NULL
-                             , "DISPATCH_ATTEMPTS" = 0
-                             , "PENDING_SINCE" = NULL
-                         WHERE "TARGET_UUID" = :targetUuid
-                        """)
-                .bind("targetUuid", targetUuid)
-                .execute();
-        return updated == 1;
     }
 
     public long requestRefresh(final UUID targetUuid) {

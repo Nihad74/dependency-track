@@ -21,6 +21,7 @@ package org.dependencytrack.persistence.jdbi;
 import org.assertj.core.api.InstanceOfAssertFactories;
 import org.dependencytrack.PersistenceCapableTest;
 import org.dependencytrack.assessmentsync.AssessmentChange;
+import org.dependencytrack.assessmentsync.AssessmentSyncWorkDao;
 import org.dependencytrack.common.ConfigKeys;
 import org.dependencytrack.metrics.DependencyMetrics;
 import org.dependencytrack.metrics.MetricsDao;
@@ -733,6 +734,40 @@ public class ProjectDaoTest extends PersistenceCapableTest {
         }
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"OFF", "ACTIVE"})
+    public void deleteRemovesTheSyncWorkOfEveryDeletedProject(final String mode) {
+        final var parent = new Project();
+        parent.setName("acme-app-parent");
+        parent.setVersion("1.0.0");
+        qm.persist(parent);
+
+        final var child = new Project();
+        child.setParent(parent);
+        child.setName("acme-app-child");
+        child.setVersion("2.0.0");
+        qm.persist(child);
+
+        final var unrelated = new Project();
+        unrelated.setName("acme-app-other");
+        unrelated.setVersion("1.0.0");
+        qm.persist(unrelated);
+
+        useJdbiTransaction(handle -> new AssessmentSyncWorkDao(handle)
+                .requestFull(List.of(parent.getUuid(), child.getUuid(), unrelated.getUuid())));
+
+        MemoryConfigSource.setProperty(ConfigKeys.ASSESSMENT_SYNC_MODE, mode);
+        try {
+            withJdbiHandle(handle -> handle.attach(ProjectDao.class).deleteProjects(List.of(parent.getUuid())));
+
+            assertThat(hasSyncWork(parent.getUuid())).isFalse();
+            assertThat(hasSyncWork(child.getUuid())).isFalse();
+            assertThat(hasSyncWork(unrelated.getUuid())).isTrue();
+        } finally {
+            MemoryConfigSource.removeProperty(ConfigKeys.ASSESSMENT_SYNC_MODE);
+        }
+    }
+
     @Test
     public void deleteProjectsRollbackLeavesNoOutboxRow() {
         final var parent = new Project();
@@ -904,5 +939,11 @@ public class ProjectDaoTest extends PersistenceCapableTest {
         return recordedChanges(projectUuid).stream()
                 .map(change -> change.reason().name())
                 .toList();
+    }
+
+    private static boolean hasSyncWork(final UUID projectUuid) {
+        final AssessmentSyncWorkDao.WorkRow work =
+                withJdbiHandle(handle -> new AssessmentSyncWorkDao(handle).find(projectUuid));
+        return work != null;
     }
 }

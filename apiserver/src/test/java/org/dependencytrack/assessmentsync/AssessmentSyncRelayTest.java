@@ -759,7 +759,7 @@ class AssessmentSyncRelayTest extends PersistenceCapableTest {
             final var workDao = new AssessmentSyncWorkDao(handle);
             workDao.requestFull(targetUuid);
             workDao.requestRefresh(targetUuid);
-            workDao.acknowledgeCancellation(targetUuid);
+            workDao.deleteTargets(List.of(targetUuid));
         });
 
         relay.executeCycle();
@@ -790,7 +790,7 @@ class AssessmentSyncRelayTest extends PersistenceCapableTest {
         dispatchAndEndWithoutProgress(targetUuid, 6);
         useJdbiTransaction(handle -> {
             final var workDao = new AssessmentSyncWorkDao(handle);
-            workDao.acknowledgeCancellation(targetUuid);
+            workDao.deleteTargets(List.of(targetUuid));
             workDao.requestFull(targetUuid);
         });
 

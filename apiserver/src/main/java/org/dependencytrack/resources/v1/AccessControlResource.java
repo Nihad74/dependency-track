@@ -198,7 +198,7 @@ public class AccessControlResource extends AbstractApiResource {
                     problemDetails.setDetail("A mapping with the same team and project already exists");
                     throw new ClientErrorException(problemDetails.toResponse());
                 }
-                // Team access decides which sources may feed this project and its descendants (ADR 044).
+                // Team access decides which sources may feed this project and its descendants (ADR 045).
                 useJdbiHandle(
                         qm,
                         handle -> AssessmentStructureCapture.recordAccessChange(handle, List.of(project.getUuid())));

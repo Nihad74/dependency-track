@@ -56,7 +56,7 @@ class AssessmentSyncWorkDaoTest extends PersistenceCapableTest {
             final var dao = new AssessmentSyncWorkDao(h);
             assertThat(dao.beginOrResumePass(target)).isNull();
             assertThat(dao.completePass(target, 1)).isFalse();
-            assertThat(dao.acknowledgeCancellation(target)).isFalse();
+            assertThat(dao.deleteTargets(List.of(target))).isZero();
             dao.requestFindings(target, List.of(new FindingKey(11, 22)));
             final WorkRow before = dao.find(target);
             assertThat(dao.completePass(target, 1)).isFalse();
@@ -73,8 +73,9 @@ class AssessmentSyncWorkDaoTest extends PersistenceCapableTest {
     }
 
     @Test
-    void cancellationClearsActiveCursorFindingsRefreshAndBackoffAtomically() {
+    void deletingTargetsRemovesActiveWorkAndFindingsAtomically() {
         final UUID target = UUID.randomUUID();
+        final UUID other = UUID.randomUUID();
         useJdbiTransaction(h -> {
             final var dao = new AssessmentSyncWorkDao(h);
             dao.requestFindings(target, List.of(new FindingKey(11, 22)));
@@ -83,31 +84,26 @@ class AssessmentSyncWorkDaoTest extends PersistenceCapableTest {
             dao.requestFull(target);
             dao.requestRefresh(target);
             dao.recordDispatchAttempt(target, Instant.now().plusSeconds(3600));
+            dao.requestFull(other);
         });
         final WorkRow before = withJdbiHandle(h -> new AssessmentSyncWorkDao(h).find(target));
         assertThatThrownBy(() -> useJdbiTransaction(h -> {
-                    assertThat(new AssessmentSyncWorkDao(h).acknowledgeCancellation(target))
-                            .isTrue();
-                    throw new IllegalStateException("rollback cancellation");
+                    assertThat(new AssessmentSyncWorkDao(h).deleteTargets(List.of(target)))
+                            .isOne();
+                    throw new IllegalStateException("rollback deletion");
                 }))
-                .hasMessage("rollback cancellation");
+                .hasMessage("rollback deletion");
         final WorkRow rolledBack = withJdbiHandle(h -> new AssessmentSyncWorkDao(h).find(target));
         assertThat(rolledBack).isEqualTo(before);
         useJdbiTransaction(h -> {
             final var dao = new AssessmentSyncWorkDao(h);
             assertThat(dao.pendingFindings(target)).hasSize(1);
-            assertThat(dao.acknowledgeCancellation(target)).isTrue();
-            final WorkRow row = requireNonNull(dao.find(target));
-            assertThat(row.completedRevision()).isEqualTo(row.requestedRevision());
-            assertThat(row.refreshCompleted()).isEqualTo(row.refreshRequested());
-            assertThat(row.activeRevision()).isNull();
-            assertThat(row.activeFull()).isFalse();
-            assertThat(row.cursor()).isNull();
-            assertThat(row.dispatchAttempts()).isZero();
+            assertThat(dao.deleteTargets(List.of(target, UUID.randomUUID()))).isOne();
+            assertThat(dao.find(target)).isNull();
             assertThat(dao.pendingFindings(target)).isEmpty();
-            assertThat(dao.pollDue(10, true)).isEmpty();
+            assertThat(dao.find(other)).isNotNull();
+            assertThat(dao.deleteTargets(List.of())).isZero();
         });
-        assertThat(pendingSince(target)).isNull();
     }
 
     @Test

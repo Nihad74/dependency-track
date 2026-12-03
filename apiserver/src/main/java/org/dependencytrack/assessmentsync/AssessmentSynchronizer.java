@@ -768,7 +768,7 @@ public final class AssessmentSynchronizer {
                              , e."MARKER_VERSION" AS marker_version
                           FROM "ASSESSMENT_EMBEDDING" AS e
                          INNER JOIN (
-                               -- Only components strictly below a marker are in scope, not the marker (ADR 044).
+                               -- Only components strictly below a marker are in scope, not the marker (ADR 045).
                                SELECT "MARKER_COMPONENT_ID" AS marker_component_id
                                     , "COMPONENT_ID" AS component_id
                                  FROM "ASSESSMENT_EMBEDDING_MEMBER"

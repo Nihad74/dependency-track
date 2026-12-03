@@ -19,7 +19,7 @@
 package org.dependencytrack.assessmentsync;
 
 /**
- * Only a local decision can be released (ADR 044).
+ * Only a local decision can be released (ADR 045).
  *
  * <p>Releasing a policy row would drop its suppression until the next policy evaluation.
  * An inherited or neutral row already follows its sources, so there is nothing to release.

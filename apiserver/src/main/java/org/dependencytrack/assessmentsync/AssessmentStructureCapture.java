@@ -120,7 +120,7 @@ public final class AssessmentStructureCapture {
     /**
      * Records the projects and all their descendants, because access through a parent counts.
      *
-     * <p>Source eligibility depends on team access (ADR 044). Each event reaches the project as a target,
+     * <p>Source eligibility depends on team access (ADR 045). Each event reaches the project as a target,
      * the targets that embed it, and the targets whose marker names it, so all affected pairs re-index.
      */
     public static void recordAccessChange(final Handle handle, final Collection<UUID> projectUuids) {

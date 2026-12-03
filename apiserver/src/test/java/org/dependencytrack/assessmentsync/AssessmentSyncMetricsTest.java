@@ -110,7 +110,7 @@ class AssessmentSyncMetricsTest extends PersistenceCapableTest {
             work.requestFull(both);
             work.requestRefresh(both);
             work.requestFull(completed);
-            work.acknowledgeCancellation(completed);
+            work.deleteTargets(List.of(completed));
             new AssessmentSyncOutboxDao(handle)
                     .recordAll(List.of(new AssessmentChange(
                             AssessmentChange.Scope.PROJECT,
@@ -141,9 +141,9 @@ class AssessmentSyncMetricsTest extends PersistenceCapableTest {
                 .isBetween(120d, 150d);
         useJdbiTransaction(handle -> {
             final var work = new AssessmentSyncWorkDao(handle);
-            work.acknowledgeCancellation(reconciliation);
+            work.deleteTargets(List.of(reconciliation));
             work.acknowledgeRefresh(refresh, 1);
-            work.acknowledgeCancellation(both);
+            work.deleteTargets(List.of(both));
             handle.execute("DELETE FROM \"ASSESSMENT_SYNC_OUTBOX\"");
         });
         for (final String metric : List.of(

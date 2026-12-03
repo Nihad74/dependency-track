@@ -555,20 +555,29 @@ class ReconcileProjectAssessmentsActivityTest extends PersistenceCapableTest {
     }
 
     @Test
-    void deletedTargetAcknowledgesWork() throws Exception {
+    void deletingTheTargetRemovesItsWork() throws Exception {
         final ReconcileFixture fixture = ReconcileFixture.oneSource(qm, 1);
         ReconcileFixture.requestFull(fixture.target.getUuid());
         useJdbiTransaction(handle -> handle.attach(ProjectDao.class).deleteProject(fixture.target.getUuid()));
+        assertThat(ReconcileFixture.work(fixture.target.getUuid())).isNull();
 
         final ReconcileProjectAssessmentsRes result = reconcile(fixture.target.getUuid(), 50);
 
         assertThat(result.getTargetDeleted()).isTrue();
         assertThat(result.getHasMore()).isFalse();
-        final WorkRow work = ReconcileFixture.work(fixture.target.getUuid());
-        assertThat(work).isNotNull();
-        assertThat(work.completedRevision()).isEqualTo(1);
-        assertThat(work.requestedRevision()).isEqualTo(1);
-        assertThat(work.refreshCompleted()).isEqualTo(work.refreshRequested());
+    }
+
+    @Test
+    void workRequestedAfterTheTargetWasDeletedIsRemovedWhenReconciled() throws Exception {
+        final ReconcileFixture fixture = ReconcileFixture.oneSource(qm, 1);
+        useJdbiTransaction(handle -> handle.attach(ProjectDao.class).deleteProject(fixture.target.getUuid()));
+        ReconcileFixture.requestFull(fixture.target.getUuid());
+        assertThat(ReconcileFixture.work(fixture.target.getUuid())).isNotNull();
+
+        final ReconcileProjectAssessmentsRes result = reconcile(fixture.target.getUuid(), 50);
+
+        assertThat(result.getTargetDeleted()).isTrue();
+        assertThat(ReconcileFixture.work(fixture.target.getUuid())).isNull();
     }
 
     @Test

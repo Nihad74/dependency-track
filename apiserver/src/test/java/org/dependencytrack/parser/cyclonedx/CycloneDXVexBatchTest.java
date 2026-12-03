@@ -338,7 +338,7 @@ class CycloneDXVexBatchTest extends PersistenceCapableTest {
         assertThat(inserted.getOwaspScore()).isNull();
         assertThat(inserted.getAnalysisComments())
                 .extracting(AnalysisComment::getComment)
-                .containsExactly("Analysis: NOT_SET → EXPLOITABLE", "new");
+                .containsExactly("Ownership: NEUTRAL → LOCAL", "Analysis: NOT_SET → EXPLOITABLE", "new");
         assertThat(updated.getAnalysisState()).isEqualTo(AnalysisState.FALSE_POSITIVE);
         assertThat(updated.isSuppressed()).isTrue();
         assertThat(updated.getOwaspVector()).isEqualTo("keep vector");

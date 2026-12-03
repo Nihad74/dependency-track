@@ -1,7 +1,7 @@
 # Manual test plan: assessment synchronization
 
 Covers the backend on `feat/assessment-synchronization` and the frontend on `assessment-sync-ownership-ui`.
-Specs: [ADR 044](docs/adr/044-synchronize-assessments-from-embedded-sources.md) and
+Specs: [ADR 045](docs/adr/045-synchronize-assessments-from-embedded-sources.md) and
 [operations note](docs/assessment-sync-operations.md).
 
 Total time: about 5 hours. Each phase has its own estimate, and phases 0–3 must run first and in order.
@@ -41,8 +41,8 @@ Record each result by ticking the box. When a check fails, write down the test I
    ```
 
     Do not commit these lines.
-2. Start: `make apiserver-dev`. Note the PostgreSQL port that is logged at startup.
-3. Check: `curl -s http://localhost:9000/metrics | grep dt_assessment_sync_mode` shows `mode="OFF"` with value 1.
+2. Start: `make apiserver-dev`. This worktree listens on API 8180, metrics 9100, and Postgres 5433.
+3. Check: `curl -s http://localhost:9100/metrics | grep dt_assessment_sync_mode` shows `mode="OFF"` with value 1.
 
 **Changing the mode** (used in every later phase): edit `dt.assessment-sync.mode` in the same file and restart the
 API server. The mode is read from configuration, so it does not change without a restart.
@@ -53,23 +53,23 @@ Test against a production build served by `vite preview`, not the dev server. Th
 first use and then reloads the page ("optimized dependencies changed"). Such a reload discards unsaved drafts, which
 several tests depend on (T4.1, T4.5, T4.7), and gives false failures.
 
-1. Leave `"API_BASE_URL": ""` in `~/git/frontend/public/static/config.json`. The preview server proxies `/api` to the
+1. Leave `"API_BASE_URL": ""` in `~/git/frontend-assessment-sync/public/static/config.json`. The preview server proxies `/api` to the
 
-   API server, because it reuses the dev server's proxy setting. This also avoids CORS errors.
+   API server on port 8180. This also avoids CORS errors.
 2. Build and serve:
    ```shell
-    cd ~/git/frontend && npm ci
+    cd ~/git/frontend-assessment-sync && npm ci
     npm run build
-    VUE_APP_SERVER_URL=http://localhost:8080 npx vite preview --port 5173 --strictPort --host 0.0.0.0
+    npm run preview
    ```
-3. Type `http://localhost:5173` into the browser yourself instead of clicking the terminal link. Log in as `admin`,
+3. Type `http://localhost:5174` into the browser yourself instead of clicking the terminal link. Log in as `admin`,
 
    change the password if asked.
 
 After a frontend code change, run `npm run build` again and reload the page. The preview server has no live updates.
 
 If you'd rather use the dev server: run
-`VUE_APP_SERVER_URL=http://localhost:8080 npm run serve -- --port 5173 --strictPort --host 0.0.0.0 --force` once, and
+`npm run serve` once, and
 click through the project list, a project, its findings and the finding drawer before testing. The reloads stop once
 every page's dependencies have been bundled into `node_modules/.vite`. `npm ci` empties that cache again.
 
@@ -77,11 +77,11 @@ every page's dependencies have been bundled into `node_modules/.vite`. `npm ci` 
 
 | Port | What |
 |---|---|
-| 8080 | API server. Its start page is titled "Dependency-Track API Server". |
-| 8081 | Snapshot frontend container started by dev mode. It runs the published image, not your branch; don't test there. |
-| 5173 | Your frontend branch. Test here. |
-| 9000 | Management server: `/metrics`. |
-| 5432 | PostgreSQL, for the SQL checks (user and password `dtrack`). |
+| 8180 | API server for this worktree. Its start page is titled "Dependency-Track API Server". |
+| 8181 | Snapshot frontend container started by dev mode. It runs the published image, not your branch; don't test there. |
+| 5174 | Your frontend branch. Test here. |
+| 9100 | Management server: `/metrics`. |
+| 5433 | PostgreSQL for this worktree, for the SQL checks (user and password `dtrack`). |
 
 #### If the browser shows the API server page instead of the frontend
 
@@ -92,7 +92,7 @@ forward of the API server, which hid Vite on WSL port 8082.
 1. Check the address bar shows the port you started the frontend on.
 2. Open Cursor's Ports tab (next to the terminal). It lists which local port maps to each remote port. Open the local
 
-   port mapped to remote 5173.
+   port mapped to remote 5174.
 3. To see who owns a Windows port, run this from WSL:
    ```shell
     /mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe -NoProfile -Command "Get-NetTCPConnection -State Listen -LocalPort 5173 | ForEach-Object { '{0}:{1} {2}' -f \$_.LocalAddress, \$_.LocalPort, (Get-Process -Id \$_.OwningProcess).ProcessName }"
@@ -106,7 +106,7 @@ forward of the API server, which hid Vite on WSL port 8082.
 1. Administration → Access Management → Teams → Administrators → create an API key.
 2. In a shell:
    ```shell
-    export DT=http://localhost:8080 KEY=<api-key>
+    export DT=http://localhost:8180 KEY=<api-key>
     api() { curl -sS --fail-with-body -H "X-Api-Key: $KEY" -H 'Content-Type: application/json' "$@"; }
    ```
 3. Check: `curl -sS -o /dev/null -w '%{http_code}\n' -H "X-Api-Key: $KEY" "$DT/api/v1/team"` prints `200`.
@@ -355,7 +355,7 @@ Set mode `ACTIVE`, restart. Commons-text is below `base-os` only, so it has exac
   **Expect:** it appears in `product-a`'s Sources tab, not in its History tab. The decision version on
   `product-a` does not change.
 - [ ] **T3.5 Outside a marker nothing inherits.** In `product-a`, snakeyaml hangs directly off the product root, not
-  below `base-os` or `runtime`. Only components strictly below a marker can inherit (ADR 044), so the `base-os`
+  below `base-os` or `runtime`. Only components strictly below a marker can inherit (ADR 045), so the `base-os`
   decision for snakeyaml must not reach `product-a`.
   1. On `product-a` → `INT-SYNC-YAML`, click "Release local ownership" and confirm. It is `LOCAL` from T1.2 and T2.2,
      and a local row would not inherit anyway, which would hide the scope rule.
@@ -391,21 +391,23 @@ before and after the action.
 - [ ] **T4.1 Take ownership without changing.** Type "draft" into Details but do not save. Click
   "Take local ownership".
   **Expect:** toast "Updated"; ownership "Local"; version + 1; the decision is unchanged; Details still shows the
-  unsaved "draft"; Sources tab is still there (provenance kept).
+  unsaved "draft"; Sources tab is still there (provenance kept); History shows `Ownership: INHERITED → LOCAL`.
 - [ ] **T4.2 Inheritance stops on a local row.** Change the source decision (`base-os`) to Exploitable.
   **Expect:** `product-a` keeps Not Affected and "Local".
 - [ ] **T4.3 Changing a local decision drops the kept trail.** On `product-a`, set state In Triage, Save.
   **Expect:** "Local", version + 1, Sources tab disappears.
 - [ ] **T4.4 Release.** Click "Release local ownership". Cancel the confirmation first.
-  **Expect:** nothing changes on Cancel. Confirm the second time: ownership "Neutral", state Not Set, comments kept.
+  **Expect:** nothing changes on Cancel. Confirm the second time: ownership "Neutral", state Not Set, comments kept,
+  History adds `Ownership: LOCAL → NEUTRAL` and the reset of the In Triage decision from T4.3, because that decision was
+  set locally. Releasing an unchanged takeover (T4.1, then Release) adds only the `Ownership` line.
   Within seconds, sync applies the current source decision (Exploitable from T4.2) and the row is "Inherited" again.
 - [ ] **T4.5 Comment on an inherited row.** Add a comment.
   **Expect:** stays "Inherited", version unchanged, comment appears in History. If Details had an unsaved edit before
   the comment, it is still in the form.
 - [ ] **T4.6 Save on an inherited row with a change.** Change justification and Save.
-  **Expect:** "Local", version + 1, the new value is stored, Sources tab gone.
+  **Expect:** "Local", version + 1, the new value is stored, Sources tab gone, History shows `Ownership: INHERITED → LOCAL`.
 - [ ] **T4.7 Stale version (409).** Release the row and wait until it is "Inherited". Open the same finding in two
-  browser tabs, both on `http://localhost:5173`, and let both finish loading **before** changing anything. Do not
+  browser tabs, both on `http://localhost:5174`, and let both finish loading **before** changing anything. Do not
   reload tab 2 at any point. In tab 1, click "Take local ownership". In tab 2, change the state and Save.
   If the row is already `LOCAL`, use two Saves instead: tab 1 saves one state, tab 2 then saves another.
   In tab 2's DevTools → Network, the `PUT` payload must contain `expectedDecisionVersion` with the version tab 2
@@ -575,7 +577,7 @@ Each writer must cause a reconcile without any manual step.
   A comment-only source change prints none for the target.
 - [ ] **T9.2 Policies and metrics refresh.** After an inherited suppression, the `product-a` dashboard counts the
   finding as suppressed without a manual metrics refresh.
-- [ ] **T9.3 Gauges.** `curl -s http://localhost:9000/metrics | grep dt_assessment_sync`.
+- [ ] **T9.3 Gauges.** `curl -s http://localhost:9100/metrics | grep dt_assessment_sync`.
   **Expect:** mode gauge 1 for `ACTIVE`; backlog gauges 0 when idle; `dt_assessment_sync_inherited` equals the number
   of `INHERITED` origins; `rollback_incomplete` 0 in `ACTIVE`.
 - [ ] **T9.4 Logs.** With DEBUG on, a source change logs capture, outbox dispatch, the target batch, and the voting
@@ -629,7 +631,7 @@ Passed: T0.1–T6.11. Skipped: T5.8 (the BOM import merges duplicate components)
    `Starting assessment sync relay mode=ACTIVE` (seen in `CAPTURE` too). T9.3 will fail.
 2. **VEX import always takes local ownership.** `CycloneDXVexImporter` sends `TAKE_LOCAL` for every entry, also
    unchanged ones. Re-applying an exported VEX turns every listed inherited or neutral row into `LOCAL` and stops
-   inheritance (seen on `product-a` / `INT-SYNC-YAML`: Neutral v1 → Local v2, decision unchanged). ADR 044 does not
+   inheritance (seen on `product-a` / `INT-SYNC-YAML`: Neutral v1 → Local v2, decision unchanged). ADR 045 does not
    say whether unchanged entries should take ownership.
 3. **Drawer label for a finding with no analysis** is "Unknown (legacy or unavailable)", not "Neutral".
 4. **Test-plan corrections made during the run:** T4.11 uses `product-b` / `INT-SYNC-YAML`; T5.1 needs Suppressed to
@@ -645,7 +647,7 @@ text as expected.
 6. **Export names sources only when they share non-blank text.** `ExportedExplanation.of` returns nothing when any
    readable source has blank details or the details differ, so `dependency-track:assessment-source` is dropped too.
    Seen on `product-b` / `INT-SYNC-TEXT` (policy source, no details) and `product-a` / `INT-SYNC-JACKSON` (two sources,
-   "OS View" vs "Runtime view"). T8.1/T8.2 expected names in both cases; ADR 044 does not specify export content, so
+   "OS View" vs "Runtime view"). T8.1/T8.2 expected names in both cases; ADR 045 does not specify export content, so
    decide which is intended.
 7. **A kept trail is a snapshot.** After "Take local ownership", later source detail changes do not reach the kept
    trail (`product-c` jackson kept blank details after `runtime` gained "Runtime view"). Consistent with LOCAL rows

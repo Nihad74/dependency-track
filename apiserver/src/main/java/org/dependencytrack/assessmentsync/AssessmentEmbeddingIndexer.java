@@ -44,7 +44,7 @@ import static java.util.Objects.requireNonNull;
 /**
  * Rebuilds one target project's marker index from the persisted dependency graph.
  *
- * <p>A marker is a reachable component whose classifier denotes an assembled unit (see ADR 044).
+ * <p>A marker is a reachable component whose classifier denotes an assembled unit (see ADR 045).
  * Libraries, frameworks, files, and other package-level classifiers are never markers.
  * Source projects are resolved by {@link AssessmentSourceResolver}, including the access gate.
  * Organizational parent projects are not consulted. Services are not members.

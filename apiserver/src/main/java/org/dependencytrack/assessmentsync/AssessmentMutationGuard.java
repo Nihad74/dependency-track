@@ -31,6 +31,9 @@ import static org.dependencytrack.assessmentsync.DaoSupport.requireTransaction;
  *
  * <p>The wait is bounded by the connection query timeout already installed on the handle.
  * This class does not clear that timeout or open a transaction.
+ *
+ * <p>In {@link AssessmentSyncMode#OFF} no worker writes analyses, so nothing is locked and writers
+ * of one project do not wait for each other. Row locks and decision versions still guard concurrent writes.
  */
 public final class AssessmentMutationGuard {
 
@@ -42,6 +45,9 @@ public final class AssessmentMutationGuard {
     public static void lockProject(final Handle handle, final UUID projectUuid) {
         requireNonNull(projectUuid, "projectUuid must not be null");
         requireTransaction(handle);
+        if (AssessmentSyncMode.current() == AssessmentSyncMode.OFF) {
+            return;
+        }
         lockCanonical(handle, projectUuid.toString());
     }
 
@@ -51,6 +57,9 @@ public final class AssessmentMutationGuard {
     public static void lockProjects(final Handle handle, final Collection<UUID> projectUuids) {
         requireNonNull(projectUuids, "projectUuids must not be null");
         requireTransaction(handle);
+        if (AssessmentSyncMode.current() == AssessmentSyncMode.OFF) {
+            return;
+        }
         projectUuids.stream()
                 .map(projectUuid -> requireNonNull(projectUuid, "projectUuid must not be null")
                         .toString())

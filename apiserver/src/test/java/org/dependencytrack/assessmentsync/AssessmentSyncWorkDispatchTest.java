@@ -95,7 +95,7 @@ class AssessmentSyncWorkDispatchTest extends PersistenceCapableTest {
             dao.requestRefresh(both);
             dao.requestFull(finished);
             dao.requestRefresh(finished);
-            dao.acknowledgeCancellation(finished);
+            dao.deleteTargets(List.of(finished));
             dao.requestFull(active);
             final var pass = dao.beginOrResumePass(active);
             dao.advancePass(active, pass.activeRevision(), new FindingKey(10, 20));
@@ -112,7 +112,7 @@ class AssessmentSyncWorkDispatchTest extends PersistenceCapableTest {
             assertThat(dao.pollDue(10, false)).extracting(WorkRow::targetUuid).containsExactly(refresh, both);
             assertThat(dao.find(active)).isEqualTo(before);
             assertThat(dao.find(active).cursor()).isEqualTo(new FindingKey(10, 20));
-            assertThat(dao.find(finished).completedRevision()).isEqualTo(1);
+            assertThat(dao.find(finished)).isNull();
             assertThat(dao.find(deferred).nextDispatchAt()).isEqualTo(future);
         });
     }

@@ -64,7 +64,8 @@ class AnalysisMutationPlannerTest {
         assertThat(plan.dropCopiedTrail()).isTrue();
         assertThat(plan.recordChange()).isTrue();
         assertThat(plan.notifyDecisionChange()).isTrue();
-        assertThat(plan.comments()).containsExactly("Analysis: NOT_AFFECTED → EXPLOITABLE");
+        assertThat(plan.comments())
+                .containsExactly("Ownership: INHERITED → LOCAL", "Analysis: NOT_AFFECTED → EXPLOITABLE");
     }
 
     @Test
@@ -96,7 +97,7 @@ class AnalysisMutationPlannerTest {
         assertThat(cleared.owner()).isEqualTo(AssessmentOwnership.LOCAL);
         assertThat(cleared.advanceDecisionVersion()).isTrue();
         assertThat(cleared.dropCopiedTrail()).isFalse();
-        assertThat(cleared.comments()).containsExactly("Details:  ");
+        assertThat(cleared.comments()).containsExactly("Ownership: INHERITED → LOCAL", "Details:  ");
     }
 
     @Test
@@ -110,7 +111,7 @@ class AnalysisMutationPlannerTest {
         assertThat(released.owner()).isEqualTo(AssessmentOwnership.NEUTRAL);
         assertThat(released.advanceDecisionVersion()).isTrue();
         assertThat(released.dropCopiedTrail()).isTrue();
-        assertThat(released.comments()).isEmpty();
+        assertThat(released.comments()).containsExactly("Ownership: LOCAL → NEUTRAL");
         assertThat(released.notifyDecisionChange()).isFalse();
         assertThat(released.recordChange()).isTrue();
     }
@@ -140,8 +141,27 @@ class AnalysisMutationPlannerTest {
                 request(command().withDecisionAction(DecisionAction.TAKE_LOCAL)), stored, null);
         assertThat(plan.owner()).isEqualTo(AssessmentOwnership.LOCAL);
         assertThat(plan.advanceDecisionVersion()).isTrue();
-        assertThat(plan.valuesChanged()).isFalse();
         assertThat(plan.dropCopiedTrail()).isFalse();
+        assertThat(plan.comments()).containsExactly("Ownership: POLICY → LOCAL");
+        assertThat(plan.values().getVulnerabilityPolicyId()).isNull();
+        assertThat(plan.valuesChanged()).isTrue();
+        assertThat(plan.notifyDecisionChange()).isFalse();
+        assertThat(stored.getVulnerabilityPolicyId()).isEqualTo(42L);
+    }
+
+    @Test
+    void commentsOnAPolicyRowKeepThePolicyAssignment() {
+        final var stored = analysis();
+        stored.setVulnerabilityPolicyId(42L);
+        final var plan = AnalysisMutationPlanner.plan(
+                request(command()
+                        .withDecisionAction(DecisionAction.COMMENT_ONLY)
+                        .withComment("note")),
+                stored,
+                new Origin(AssessmentOwnership.POLICY, 3, null));
+        assertThat(plan.owner()).isNull();
+        assertThat(plan.values().getVulnerabilityPolicyId()).isEqualTo(42L);
+        assertThat(plan.valuesChanged()).isFalse();
     }
 
     @Test
@@ -187,10 +207,33 @@ class AnalysisMutationPlannerTest {
         assertThat(plan.dropCopiedTrail()).isTrue();
         assertThat(plan.values().getAnalysisDetails()).isNull();
         assertThat(plan.comments())
+                .startsWith("Ownership: LOCAL → NEUTRAL")
                 .contains(
+                        "Analysis: NOT_AFFECTED → NOT_SET",
                         "Justification: CODE_NOT_REACHABLE → NOT_SET",
                         "Vendor Response: CAN_NOT_FIX → NOT_SET",
-                        "Details: (None)");
+                        "Details: (None)",
+                        "Unsuppressed",
+                        "Severity: HIGH → UNASSIGNED");
+    }
+
+    @Test
+    void releaseOfAKeptCopiedDecisionRecordsOnlyOwnershipAndLocalDetails() {
+        final var stored = analysis();
+        stored.setAnalysisJustification(AnalysisJustification.CODE_NOT_REACHABLE);
+        stored.setSuppressed(true);
+        stored.setAnalysisDetails("my explanation");
+        final var plan = AnalysisMutationPlanner.plan(
+                request(command().withDecisionAction(DecisionAction.RELEASE_LOCAL)),
+                stored,
+                new Origin(AssessmentOwnership.LOCAL, 3, null),
+                true);
+        assertThat(plan.values().getAnalysisState()).isEqualTo(AnalysisState.NOT_SET);
+        assertThat(plan.values().isSuppressed()).isFalse();
+        assertThat(plan.valuesChanged()).isTrue();
+        assertThat(plan.suppressionChanged()).isTrue();
+        assertThat(plan.notifyDecisionChange()).isTrue();
+        assertThat(plan.comments()).containsExactly("Ownership: LOCAL → NEUTRAL", "Details: (None)");
     }
 
     @Test
@@ -214,7 +257,10 @@ class AnalysisMutationPlannerTest {
         assertThat(changed.advanceDecisionVersion()).isTrue();
         assertThat(changed.dropCopiedTrail()).isTrue();
         assertThat(changed.comments())
-                .containsExactly("OWASP Vector: vector → new vector", "OWASP Score: 7.50 → 7.500000000000000001");
+                .containsExactly(
+                        "Ownership: INHERITED → LOCAL",
+                        "OWASP Vector: vector → new vector",
+                        "OWASP Score: 7.50 → 7.500000000000000001");
         assertThat(stored.getOwaspScore()).isEqualTo(new BigDecimal("7.50"));
     }
 
@@ -257,6 +303,54 @@ class AnalysisMutationPlannerTest {
         assertThat(plan.comments()).containsExactly("user comment");
         assertThat(plan.notifyDecisionChange()).isFalse();
         assertThat(plan.recordChange()).isTrue();
+    }
+
+    @ParameterizedTest
+    @EnumSource(
+            value = AssessmentOwnership.class,
+            names = {"INHERITED", "NEUTRAL", "POLICY"})
+    void takingLocalOwnershipWithoutValueChangesLogsOnlyOwnership(final AssessmentOwnership ownerBefore) {
+        final var plan = AnalysisMutationPlanner.plan(
+                request(command().withDecisionAction(DecisionAction.TAKE_LOCAL)),
+                analysis(),
+                new Origin(ownerBefore, 7, null));
+        assertThat(plan.comments()).containsExactly("Ownership: %s → LOCAL".formatted(ownerBefore));
+    }
+
+    @Test
+    void newRowLogsOwnershipOnlyForExplicitTakeLocal() {
+        final var taken = AnalysisMutationPlanner.plan(
+                request(command().withDecisionAction(DecisionAction.TAKE_LOCAL)), null, null);
+        assertThat(taken.comments()).containsExactly("Ownership: NEUTRAL → LOCAL");
+
+        final var auto =
+                AnalysisMutationPlanner.plan(request(command().withState(AnalysisState.EXPLOITABLE)), null, null);
+        assertThat(auto.comments()).containsExactly("Analysis: NOT_SET → EXPLOITABLE");
+
+        final var commentOnly = AnalysisMutationPlanner.plan(
+                request(command()
+                        .withDecisionAction(DecisionAction.COMMENT_ONLY)
+                        .withComment("a note")),
+                null,
+                null);
+        assertThat(commentOnly.comments()).containsExactly("a note");
+    }
+
+    @Test
+    void localToLocalAndOmitAuditTrailLogNoOwnershipLine() {
+        final var sameOwner = AnalysisMutationPlanner.plan(
+                request(command().withDecisionAction(DecisionAction.TAKE_LOCAL)),
+                analysis(),
+                new Origin(AssessmentOwnership.LOCAL, 7, null));
+        assertThat(sameOwner.comments()).isEmpty();
+
+        final var omitted = AnalysisMutationPlanner.plan(
+                request(command()
+                        .withDecisionAction(DecisionAction.TAKE_LOCAL)
+                        .withOptions(Set.of(Option.OMIT_AUDIT_TRAIL))),
+                analysis(),
+                new Origin(AssessmentOwnership.INHERITED, 7, null));
+        assertThat(omitted.comments()).isEmpty();
     }
 
     @Test

@@ -91,6 +91,18 @@ public final class AnalysisMutationPlanner {
             final Request command,
             final @Nullable AnalysisValues stored,
             final AssessmentOriginDao.@Nullable Origin originBefore) {
+        return plan(command, stored, originBefore, false);
+    }
+
+    /**
+     * @param copiedTrailKept The stored analysis still has copied source contributions, so its structured
+     *                        decision is the one copied from the sources rather than one authored locally
+     */
+    public static Plan plan(
+            final Request command,
+            final @Nullable AnalysisValues stored,
+            final AssessmentOriginDao.@Nullable Origin originBefore,
+            final boolean copiedTrailKept) {
         final long decisionVersionBefore = originBefore == null ? 0 : originBefore.decisionVersion();
         if (command.expectedDecisionVersion() != null && decisionVersionBefore != command.expectedDecisionVersion()) {
             throw new StaleAssessmentDecisionException();
@@ -110,12 +122,22 @@ public final class AnalysisMutationPlanner {
         final FieldUpdate update =
                 switch (effective.decisionAction()) {
                     case COMMENT_ONLY -> FieldUpdate.NONE;
-                    case RELEASE_LOCAL -> releaseLocal(analysis, auditTrailComments);
+                    case RELEASE_LOCAL -> releaseLocal(analysis, copiedTrailKept, auditTrailComments);
                     case AUTO, TAKE_LOCAL -> applySuppliedFields(effective, analysis, auditTrailComments);
                 };
         final boolean created = stored == null;
         final boolean commentAdded = effective.comment() != null;
         final OriginWrite originWrite = planOriginWrite(effective.decisionAction(), update, created, commentAdded);
+        final String ownershipComment = ownershipComment(effective.decisionAction(), ownerBefore, originWrite.owner());
+        if (ownershipComment != null) {
+            auditTrailComments.addFirst(ownershipComment);
+        }
+        // A policy resets the rows it is assigned to once it no longer matches, which would discard a local decision.
+        final boolean policyDetached =
+                originWrite.owner() == AssessmentOwnership.LOCAL && analysis.getVulnerabilityPolicyId() != null;
+        if (policyDetached) {
+            analysis.setVulnerabilityPolicyId(null);
+        }
         final boolean versionMoves = update.valuesChanged()
                 || (ownerBefore != null && originWrite.owner() != null && originWrite.owner() != ownerBefore);
         final List<String> comments =
@@ -125,7 +147,7 @@ public final class AnalysisMutationPlanner {
         }
         return new Plan(
                 analysis,
-                update.valuesChanged(),
+                update.valuesChanged() || policyDetached,
                 update.stateChanged(),
                 update.suppressionChanged(),
                 originWrite.owner(),
@@ -150,7 +172,7 @@ public final class AnalysisMutationPlanner {
 
     /**
      * REST API v1 resets an omitted state, justification, or response to {@code NOT_SET}.
-     * On an inherited analysis, omitted fields keep the inherited value instead (ADR 044).
+     * On an inherited analysis, omitted fields keep the inherited value instead (ADR 045).
      */
     private static Request applyV1Defaults(final Request command, final boolean inheritedBefore) {
         if (!command.options().contains(MakeAnalysisCommand.Option.V1_RESET_OMITTED_DECISION) || inheritedBefore) {
@@ -171,7 +193,7 @@ public final class AnalysisMutationPlanner {
     }
 
     /**
-     * The source trail stays as provenance while a local owner keeps the inherited decision (ADR 044). Any later
+     * The source trail stays as provenance while a local owner keeps the inherited decision (ADR 045). Any later
      * change to the decision drops it, whichever action makes the change.
      */
     private static OriginWrite planOriginWrite(
@@ -192,6 +214,25 @@ public final class AnalysisMutationPlanner {
                 yield commentAdded ? OriginWrite.COMMENT_ONLY : OriginWrite.NONE;
             }
         };
+    }
+
+    private static @Nullable String ownershipComment(
+            final DecisionAction action,
+            final @Nullable AssessmentOwnership ownerBefore,
+            final @Nullable AssessmentOwnership ownerAfter) {
+        if (ownerAfter == null) {
+            return null;
+        }
+        if (ownerBefore == null) {
+            return action == DecisionAction.TAKE_LOCAL
+                    ? formatComment(AnalysisCommentField.OWNERSHIP, AssessmentOwnership.NEUTRAL, ownerAfter)
+                    : null;
+        }
+        if (ownerBefore == ownerAfter
+                || (ownerBefore != AssessmentOwnership.LOCAL && ownerAfter != AssessmentOwnership.LOCAL)) {
+            return null;
+        }
+        return formatComment(AnalysisCommentField.OWNERSHIP, ownerBefore, ownerAfter);
     }
 
     /**
@@ -256,25 +297,31 @@ public final class AnalysisMutationPlanner {
         return new FieldUpdate(stateChanged, suppressionChanged, structuredDecisionChanged, detailsChanged);
     }
 
-    private static FieldUpdate releaseLocal(final AnalysisValues analysis, final List<String> auditTrailComments) {
+    /**
+     * A copied structured decision was not authored by the releasing principal, so resetting it is not
+     * recorded as their change. Details on a local row are always local text and are recorded.
+     */
+    private static FieldUpdate releaseLocal(
+            final AnalysisValues analysis, final boolean copiedTrailKept, final List<String> auditTrailComments) {
+        final List<String> decisionComments = copiedTrailKept ? new ArrayList<>() : auditTrailComments;
         boolean stateChanged = false;
         boolean suppressionChanged = false;
         boolean structuredDecisionChanged = false;
 
         if (analysis.getAnalysisState() != AnalysisState.NOT_SET) {
-            auditTrailComments.add("Analysis: %s → %s".formatted(analysis.getAnalysisState(), AnalysisState.NOT_SET));
+            decisionComments.add("Analysis: %s → %s".formatted(analysis.getAnalysisState(), AnalysisState.NOT_SET));
             analysis.setAnalysisState(AnalysisState.NOT_SET);
             stateChanged = true;
             structuredDecisionChanged = true;
         }
         if (analysis.getAnalysisJustification() != AnalysisJustification.NOT_SET) {
-            auditTrailComments.add("Justification: %s → %s"
+            decisionComments.add("Justification: %s → %s"
                     .formatted(analysis.getAnalysisJustification(), AnalysisJustification.NOT_SET));
             analysis.setAnalysisJustification(AnalysisJustification.NOT_SET);
             structuredDecisionChanged = true;
         }
         if (analysis.getAnalysisResponse() != AnalysisResponse.NOT_SET) {
-            auditTrailComments.add(
+            decisionComments.add(
                     "Vendor Response: %s → %s".formatted(analysis.getAnalysisResponse(), AnalysisResponse.NOT_SET));
             analysis.setAnalysisResponse(AnalysisResponse.NOT_SET);
             structuredDecisionChanged = true;
@@ -285,53 +332,53 @@ public final class AnalysisMutationPlanner {
                 analysis.getAnalysisDetails(),
                 () -> analysis.setAnalysisDetails(null));
         if (analysis.isSuppressed()) {
-            auditTrailComments.add("Unsuppressed");
+            decisionComments.add("Unsuppressed");
             analysis.setSuppressed(false);
             suppressionChanged = true;
             structuredDecisionChanged = true;
         }
         structuredDecisionChanged |= clearField(
-                auditTrailComments,
+                decisionComments,
                 AnalysisCommentField.SEVERITY,
                 analysis.getSeverity(),
                 () -> analysis.setSeverity(null));
         structuredDecisionChanged |= clearField(
-                auditTrailComments,
+                decisionComments,
                 AnalysisCommentField.CVSSV2_VECTOR,
                 analysis.getCvssV2Vector(),
                 () -> analysis.setCvssV2Vector(null));
         structuredDecisionChanged |= clearField(
-                auditTrailComments,
+                decisionComments,
                 AnalysisCommentField.CVSSV2_SCORE,
                 analysis.getCvssV2Score(),
                 () -> analysis.setCvssV2Score(null));
         structuredDecisionChanged |= clearField(
-                auditTrailComments,
+                decisionComments,
                 AnalysisCommentField.CVSSV3_VECTOR,
                 analysis.getCvssV3Vector(),
                 () -> analysis.setCvssV3Vector(null));
         structuredDecisionChanged |= clearField(
-                auditTrailComments,
+                decisionComments,
                 AnalysisCommentField.CVSSV3_SCORE,
                 analysis.getCvssV3Score(),
                 () -> analysis.setCvssV3Score(null));
         structuredDecisionChanged |= clearField(
-                auditTrailComments,
+                decisionComments,
                 AnalysisCommentField.CVSSV4_VECTOR,
                 analysis.getCvssV4Vector(),
                 () -> analysis.setCvssV4Vector(null));
         structuredDecisionChanged |= clearField(
-                auditTrailComments,
+                decisionComments,
                 AnalysisCommentField.CVSSV4_SCORE,
                 analysis.getCvssV4Score(),
                 () -> analysis.setCvssV4Score(null));
         structuredDecisionChanged |= clearField(
-                auditTrailComments,
+                decisionComments,
                 AnalysisCommentField.OWASP_VECTOR,
                 analysis.getOwaspVector(),
                 () -> analysis.setOwaspVector(null));
         structuredDecisionChanged |= clearField(
-                auditTrailComments,
+                decisionComments,
                 AnalysisCommentField.OWASP_SCORE,
                 analysis.getOwaspScore(),
                 () -> analysis.setOwaspScore(null));

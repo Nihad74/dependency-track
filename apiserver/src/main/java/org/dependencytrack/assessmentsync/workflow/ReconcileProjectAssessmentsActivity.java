@@ -110,7 +110,7 @@ public final class ReconcileProjectAssessmentsActivity
         final var workDao = new AssessmentSyncWorkDao(handle);
         final Long projectId = handle.attach(ProjectDao.class).getProjectId(targetUuid);
         if (projectId == null) {
-            workDao.acknowledgeCancellation(targetUuid);
+            workDao.deleteTargets(List.of(targetUuid));
             LOGGER.debug("Assessment sync reconciliation cancelled projectUuid={} reason=TARGET_DELETED", targetUuid);
             return idle(true);
         }

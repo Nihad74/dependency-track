@@ -308,7 +308,7 @@ public class AnalysisResource extends AbstractApiResource {
                 applySentFields(builder, request)
                         .decisionAction(MakeAnalysisCommand.DecisionAction.TAKE_LOCAL)
                         .build();
-            // On an inherited row, a changed field takes local ownership and the comment is kept (ADR 044).
+            // On an inherited row, a changed field takes local ownership and the comment is kept (ADR 045).
             case AUTO ->
                 applySentFields(builder, request)
                         .options(EnumSet.of(MakeAnalysisCommand.Option.V1_RESET_OMITTED_DECISION))

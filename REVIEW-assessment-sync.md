@@ -2,7 +2,7 @@
 
 Goal: copy authored vulnerability assessments from an embedded source project onto matching findings of the
 target project ([gist](https://gist.github.com/Nihad74/ee24578e9461b7663ae0e59523eec7eb),
-[ADR 044](docs/adr/044-synchronize-assessments-from-embedded-sources.md),
+[ADR 045](docs/adr/045-synchronize-assessments-from-embedded-sources.md),
 [operations note](docs/assessment-sync-operations.md)).
 
 Base: `e1e3c8f0189bd445a0f09cc90d211afd2a681d8f` (merge base with `origin/main`).
@@ -1421,7 +1421,7 @@ The synchronizer batches reads and writes on the caller's transaction. Analysis 
 worker writes recheck ownership/version, verify returned origin guards, then replace provenance.
 A lost guard now fails before copied-trail DML is attempted; the enclosing transaction rolls back all
 machine/origin writes. Project advisory locking remains the caller's responsibility. Source reads are
-not locked and may lag concurrent source changes, as explicitly allowed by ADR 044's asynchronous
+not locked and may lag concurrent source changes, as explicitly allowed by ADR 045's asynchronous
 reconciliation model. Current source eligibility is resolved again rather than trusting stored UUIDs.
 
 F55 fixes case-sensitive comparison of hexadecimal digests; this mattered for BLAKE hashes, whose
@@ -2020,7 +2020,7 @@ Standalone audit: `/workspace/artifacts/TEST-AUDIT-step11.md`.
 
 ### Docs and package info
 
-- [x] `docs/adr/044-synchronize-assessments-from-embedded-sources.md`
+- [x] `docs/adr/045-synchronize-assessments-from-embedded-sources.md`
 - [x] `docs/assessment-sync-operations.md`
 - [x] `docs/README.md`
 - [x] `apiserver/src/main/java/org/dependencytrack/assessmentsync/package-info.java`

@@ -256,7 +256,7 @@ public class TeamResource extends AbstractApiResource {
                 final Team team = qm.getObjectByUuid(Team.class, request.uuid(), Team.FetchGroup.ALL.name());
                 if (team != null) {
                     final String teamName = team.getName();
-                    // Must run before the delete removes the team's project mappings (ADR 044).
+                    // Must run before the delete removes the team's project mappings (ADR 045).
                     useJdbiHandle(
                             qm, handle -> AssessmentStructureCapture.recordTeamAccessRemoved(handle, team.getId()));
                     qm.delete(team);

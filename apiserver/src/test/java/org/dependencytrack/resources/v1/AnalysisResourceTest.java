@@ -1348,6 +1348,12 @@ class AnalysisResourceTest extends ResourceTest {
             assertThat(body.getString("analysisState")).isEqualTo("NOT_AFFECTED");
             assertThat(body.getString("decisionOrigin")).isEqualTo("LOCAL");
             assertThat(body.getJsonNumber("decisionVersion").longValue()).isEqualTo(5);
+            assertThat(body.getJsonArray("analysisComments"))
+                    .extracting(value -> ((JsonObject) value).getString("comment"))
+                    .containsExactly("local note", "Ownership: INHERITED → LOCAL");
+            assertThat(body.getJsonArray("analysisComments").getJsonObject(1))
+                    .hasFieldOrPropertyWithValue("comment", Json.createValue("Ownership: INHERITED → LOCAL"))
+                    .hasFieldOrPropertyWithValue("commenter", Json.createValue("Test Users"));
             assertThat(recordedChanges()).hasSize(1);
         });
     }
@@ -1373,6 +1379,38 @@ class AnalysisResourceTest extends ResourceTest {
             assertThat(body.getJsonArray("sourceAssessments"))
                     .extracting(value -> ((JsonObject) value).getString("sourceDetails"))
                     .containsExactly("copied");
+        });
+    }
+
+    @Test
+    void releasingAnUnchangedTakeoverDoesNotAttributeTheCopiedDecisionToTheCaller() {
+        initializeWithPermissions(Permissions.VULNERABILITY_ANALYSIS, Permissions.VIEW_VULNERABILITY);
+        final var fixture = inheritedFromALiveSource();
+        withCapture(() -> {
+            assertThat(putAnalysis(fixture, """
+                    {
+                      "component": "%s",
+                      "vulnerability": "%s",
+                      "decisionAction": "TAKE_LOCAL",
+                      "expectedDecisionVersion": 4
+                    }
+                    """).getStatus()).isEqualTo(HttpStatus.SC_OK);
+
+            final Response response = putAnalysis(fixture, """
+                    {
+                      "component": "%s",
+                      "vulnerability": "%s",
+                      "decisionAction": "RELEASE_LOCAL",
+                      "expectedDecisionVersion": 5
+                    }
+                    """);
+            assertThat(response.getStatus()).isEqualTo(HttpStatus.SC_OK);
+            final JsonObject body = parseJsonObject(response);
+            assertThat(body.getString("decisionOrigin")).isEqualTo("NEUTRAL");
+            assertThat(body.getString("analysisState")).isEqualTo("NOT_SET");
+            assertThat(body.getJsonArray("analysisComments"))
+                    .extracting(value -> ((JsonObject) value).getString("comment"))
+                    .containsExactly("local note", "Ownership: INHERITED → LOCAL", "Ownership: LOCAL → NEUTRAL");
         });
     }
 
@@ -1453,7 +1491,16 @@ class AnalysisResourceTest extends ResourceTest {
             assertThat(body.getString("decisionOrigin")).isEqualTo("NEUTRAL");
             assertThat(body.getJsonArray("analysisComments"))
                     .extracting(value -> ((JsonObject) value).getString("comment"))
-                    .contains("local note", "released");
+                    .containsExactly(
+                            "local note",
+                            "Ownership: LOCAL → NEUTRAL",
+                            "Analysis: NOT_AFFECTED → NOT_SET",
+                            "Justification: CODE_NOT_REACHABLE → NOT_SET",
+                            "Unsuppressed",
+                            "released");
+            assertThat(body.getJsonArray("analysisComments").getJsonObject(1))
+                    .hasFieldOrPropertyWithValue("comment", Json.createValue("Ownership: LOCAL → NEUTRAL"))
+                    .hasFieldOrPropertyWithValue("commenter", Json.createValue("Test Users"));
             assertThat(recordedChanges()).hasSize(1);
         });
     }
@@ -1936,7 +1983,7 @@ class AnalysisResourceTest extends ResourceTest {
             assertThat(body.getJsonNumber("decisionVersion").longValue()).isEqualTo(5);
             assertThat(body.getJsonArray("analysisComments"))
                     .extracting(value -> ((JsonObject) value).getString("comment"))
-                    .containsExactly("local note", "Details: target explanation");
+                    .containsExactly("local note", "Ownership: INHERITED → LOCAL", "Details: target explanation");
             assertThat(contributionCount(fixture.analysisId())).isEqualTo(1);
             assertThat(recordedChanges()).hasSize(1);
         });
@@ -1963,6 +2010,28 @@ class AnalysisResourceTest extends ResourceTest {
                     .extracting(value -> ((JsonObject) value).getString("comment"))
                     .contains("Analysis: NOT_AFFECTED → EXPLOITABLE");
             assertThat(recordedChanges()).hasSize(1);
+        });
+    }
+
+    @Test
+    void localEditOfAPolicyRowSurvivesThePolicyBeingUnassigned() {
+        initializeWithPermissions(Permissions.VULNERABILITY_ANALYSIS, Permissions.VIEW_VULNERABILITY);
+        final var fixture = policyRowWithoutOrigin();
+        withCapture(() -> {
+            assertThat(putAnalysis(fixture, """
+                            {
+                              "component": "%s",
+                              "vulnerability": "%s",
+                              "analysisState": "EXPLOITABLE"
+                            }
+                            """).getStatus()).isEqualTo(HttpStatus.SC_OK);
+
+            final List<VulnerabilityPolicyDao.UnassignedAnalysisRow> unassigned = withJdbiHandle(
+                    handle -> handle.attach(VulnerabilityPolicyDao.class).unassignFromAnalysesByName("kernel-policy"));
+            assertThat(unassigned).isEmpty();
+            final JsonObject analysis = getAnalysis(fixture);
+            assertThat(analysis.getString("analysisState")).isEqualTo("EXPLOITABLE");
+            assertThat(analysis.getString("decisionOrigin")).isEqualTo("LOCAL");
         });
     }
 

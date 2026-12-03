@@ -19,7 +19,11 @@
 package org.dependencytrack.assessmentsync;
 
 import org.dependencytrack.PersistenceCapableTest;
+import org.dependencytrack.common.ConfigKeys;
+import org.dependencytrack.support.config.source.memory.MemoryConfigSource;
 import org.jdbi.v3.core.Handle;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -36,6 +40,38 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.dependencytrack.persistence.jdbi.JdbiFactory.openJdbiHandle;
 
 class AssessmentMutationGuardTest extends PersistenceCapableTest {
+
+    @BeforeEach
+    void enableActiveMode() {
+        MemoryConfigSource.setProperty(ConfigKeys.ASSESSMENT_SYNC_MODE, "ACTIVE");
+    }
+
+    @AfterEach
+    void clearMode() {
+        MemoryConfigSource.removeProperty(ConfigKeys.ASSESSMENT_SYNC_MODE);
+    }
+
+    @Test
+    void shouldNotLockWhenSynchronizationIsOff() throws Exception {
+        MemoryConfigSource.setProperty(ConfigKeys.ASSESSMENT_SYNC_MODE, "OFF");
+        final UUID project = UUID.fromString("33333333-3333-4333-8333-333333333333");
+        try (Handle first = openJdbiHandle();
+                Handle second = openJdbiHandle()) {
+            first.begin();
+            AssessmentMutationGuard.lockProjects(first, List.of(project));
+            second.begin();
+            AssessmentMutationGuard.lockProject(second, project);
+            assertThat(second.createQuery("""
+                            SELECT pg_try_advisory_xact_lock(hashtextextended('assessment-sync:' || :project, 0))
+                            """)
+                            .bind("project", project.toString())
+                            .mapTo(boolean.class)
+                            .one())
+                    .isTrue();
+            second.rollback();
+            first.rollback();
+        }
+    }
 
     @Test
     void shouldSerializeSameProjectAndLeaveDifferentProjectsUnlocked() throws Exception {

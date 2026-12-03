@@ -279,7 +279,7 @@ public class ConfigPropertyResource extends AbstractConfigPropertyResource {
                 isAclEnabledValue(property.groupName(), property.propertyName(), property.propertyValue());
         dao.setValue(property.groupName(), property.propertyName(), value);
         if (aclBefore != isAclEnabledValue(property.groupName(), property.propertyName(), value)) {
-            // Source eligibility depends on portfolio access control (ADR 044).
+            // Source eligibility depends on portfolio access control (ADR 045).
             AssessmentStructureCapture.recordAccessControlToggled(dao.getHandle());
         }
         return Response.ok(ConfigPropertyResponse.of(new ConfigPropertyRow(

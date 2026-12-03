@@ -301,7 +301,7 @@ class AssessmentRefreshWorkflowTest extends PersistenceCapableTest {
     }
 
     @Test
-    void deletedTargetAcknowledgementCompletes() throws Exception {
+    void deletedTargetRefreshCompletesWithoutItsWork() throws Exception {
         final UUID projectUuid = projectUuid();
         useJdbiTransaction(handle -> {
             final var dao = new AssessmentSyncWorkDao(handle);
@@ -309,13 +309,11 @@ class AssessmentRefreshWorkflowTest extends PersistenceCapableTest {
             assertThat(dao.requestRefresh(projectUuid)).isEqualTo(2);
         });
         useJdbiTransaction(handle -> handle.attach(ProjectDao.class).deleteProject(projectUuid));
+        assertThat(ReconcileFixture.work(projectUuid)).isNull();
 
         new CompleteAssessmentRefreshActivity().execute(CONTEXT, refreshArgument(projectUuid, 1));
 
-        final WorkRow work = ReconcileFixture.work(projectUuid);
-        assertThat(work).isNotNull();
-        assertThat(work.refreshCompleted()).isEqualTo(1);
-        assertThat(work.refreshRequested()).isEqualTo(2);
+        assertThat(ReconcileFixture.work(projectUuid)).isNull();
     }
 
     @Test

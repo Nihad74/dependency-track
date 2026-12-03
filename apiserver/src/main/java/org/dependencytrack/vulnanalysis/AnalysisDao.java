@@ -570,7 +570,7 @@ public final class AnalysisDao {
             origins.add(new OriginUpdate(finding.analysisId(), AssessmentOwnership.POLICY, true));
             changes.add(finding.change(AssessmentChange.Reason.POLICY));
         }
-        // A policy write replaces the decision, so a copied source trail no longer explains it (ADR 044).
+        // A policy write replaces the decision, so a copied source trail no longer explains it (ADR 045).
         final var dao = new AssessmentOriginDao(handle);
         dao.deleteCopiedContributions(
                 origins.stream().map(OriginUpdate::analysisId).toList());

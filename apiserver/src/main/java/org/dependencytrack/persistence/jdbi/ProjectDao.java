@@ -24,6 +24,7 @@ import org.dependencytrack.assessmentsync.AssessmentChange;
 import org.dependencytrack.assessmentsync.AssessmentChangeRecorder;
 import org.dependencytrack.assessmentsync.AssessmentMutationGuard;
 import org.dependencytrack.assessmentsync.AssessmentStructureCapture;
+import org.dependencytrack.assessmentsync.AssessmentSyncWorkDao;
 import org.dependencytrack.common.pagination.Page;
 import org.dependencytrack.common.pagination.Page.TotalCount;
 import org.dependencytrack.common.pagination.PageTokenEncoder;
@@ -1322,8 +1323,15 @@ public interface ProjectDao extends SqlObject, PaginationSupport {
         return AssessmentChange.project(uuid, AssessmentChange.Reason.PROJECT_DELETED, name, version);
     }
 
+    /**
+     * Records the deletion for the targets that include these projects and removes their own sync work.
+     */
     private void recordDeleted(final Stream<AssessmentChange> changes) {
-        new AssessmentChangeRecorder(getHandle()).recordAll(changes.toList());
+        final List<AssessmentChange> deleted = changes.toList();
+        new AssessmentChangeRecorder(getHandle()).recordAll(deleted);
+        new AssessmentSyncWorkDao(getHandle())
+                .deleteTargets(
+                        deleted.stream().map(AssessmentChange::projectUuid).toList());
     }
 
     private static List<UUID> projectUuids(final List<ProjectTreeRow> rows) {

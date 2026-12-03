@@ -33,7 +33,7 @@ import java.util.UUID;
 import static java.util.Objects.requireNonNull;
 
 /**
- * The single rule that turns a marker identity into a source project (ADR 044).
+ * The single rule that turns a marker identity into a source project (ADR 045).
  *
  * <p>A source has exactly the marker's name and version, is active, is not a collection project,
  * and is not the target. An identity that matches more than one project resolves to nothing.

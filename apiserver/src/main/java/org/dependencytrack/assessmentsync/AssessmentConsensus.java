@@ -29,7 +29,7 @@ import java.util.UUID;
 /**
  * Agreement across eligible authored source decisions. Explanation text is ignored.
  *
- * <p>A source row whose structured decision is neutral does not vote (see ADR 044).
+ * <p>A source row whose structured decision is neutral does not vote (see ADR 045).
  * Otherwise a comment-only row in one source would block a real decision from another.
  * Suppression and rating overrides are part of the decision, so a suppressed {@code NOT_SET} row still votes.
  */

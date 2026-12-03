@@ -71,7 +71,11 @@ public final class AnalysisWriter {
     private record Key(long componentId, long vulnerabilityId) {}
 
     private record StoredAnalysis(
-            long id, Key key, AnalysisValues values, AssessmentOriginDao.@Nullable Origin origin) {}
+            long id,
+            Key key,
+            AnalysisValues values,
+            AssessmentOriginDao.@Nullable Origin origin,
+            boolean copiedTrailKept) {}
 
     private record Planned(Entry entry, AnalysisMutationPlanner.Plan plan) {
         Key key() {
@@ -119,7 +123,8 @@ public final class AnalysisWriter {
                     AnalysisMutationPlanner.plan(
                             entry.request(),
                             previous == null ? null : previous.values(),
-                            previous == null ? null : previous.origin())));
+                            previous == null ? null : previous.origin(),
+                            previous != null && previous.copiedTrailKept())));
         }
         final var mutations = plans.stream()
                 .filter(p -> !stored.containsKey(p.key()) || p.plan().valuesChanged())
@@ -162,7 +167,10 @@ public final class AnalysisWriter {
                        a."SEVERITY"::text AS severity_text,
                        a."CVSSV2VECTOR", a."CVSSV2SCORE", a."CVSSV3VECTOR", a."CVSSV3SCORE",
                        a."CVSSV4VECTOR", a."CVSSV4SCORE", a."OWASPVECTOR", a."OWASPSCORE", a."VULNERABILITY_POLICY_ID",
-                       o."OWNER", o."DECISION_VERSION", o."LAST_REASON"
+                       o."OWNER", o."DECISION_VERSION", o."LAST_REASON",
+                       EXISTS (SELECT 1
+                                 FROM "ASSESSMENT_SOURCE_CONTRIBUTION" AS c
+                                WHERE c."TARGET_ANALYSIS_ID" = a."ID") AS copied_trail_kept
                   FROM "ANALYSIS" AS a
                  INNER JOIN UNNEST(:components, :vulnerabilities) AS t(component_id, vulnerability_id)
                     ON a."COMPONENT_ID" = t.component_id AND a."VULNERABILITY_ID" = t.vulnerability_id
@@ -213,7 +221,11 @@ public final class AnalysisWriter {
                         rs.getLong("DECISION_VERSION"),
                         reason == null ? null : AssessmentReason.valueOf(reason));
         return new StoredAnalysis(
-                rs.getLong("ID"), new Key(rs.getLong("COMPONENT_ID"), rs.getLong("VULNERABILITY_ID")), values, origin);
+                rs.getLong("ID"),
+                new Key(rs.getLong("COMPONENT_ID"), rs.getLong("VULNERABILITY_ID")),
+                values,
+                origin,
+                rs.getBoolean("copied_trail_kept"));
     }
 
     private static <E extends Enum<E>> @Nullable E enumOrNull(final Class<E> type, final @Nullable String value) {
